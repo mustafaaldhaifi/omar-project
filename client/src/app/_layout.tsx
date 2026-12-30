@@ -1,17 +1,15 @@
 import {
-  AuthContext, AuthUIProvider, readSession, SessionEnded, useAppearance, useLanguage,
+  AuthContext, AuthUIProvider, readSession, SessionEnded, useAppearance, useAuthFeatures, useLanguage,
 } from '@mustafaaldhaifi/auth-ui';
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 
-import { AUTH_FEATURES, recoveryEnabled, registrationEnabled } from '../../shared/auth-features';
-
 type Session = { status: 'checking' | 'error' | 'guest' } | { status: 'member'; firstName: string };
 
 export default function RootLayout() {
-  return <AuthUIProvider features={AUTH_FEATURES}><Navigation /></AuthUIProvider>;
+  return <AuthUIProvider><Navigation /></AuthUIProvider>;
 }
 
 /**
@@ -21,6 +19,7 @@ export default function RootLayout() {
  * 3. Expose only the screens allowed by the session and the configured features.
  */
 function Navigation() {
+  const { AUTH_FEATURES, recoveryEnabled, registrationEnabled } = useAuthFeatures();
   const { colors, scheme } = useAppearance();
   const { styles, t } = useLanguage();
   const [session, setSession] = useState<Session>({ status: 'checking' });
