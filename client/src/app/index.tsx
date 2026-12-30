@@ -1,10 +1,12 @@
 import { SessionEnded, useAppearance, useAuth, useLanguage } from '@mustafaaldhaifi/auth-ui';
 import { SymbolView } from 'expo-symbols';
+import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { getProducts, type Product } from '../services/products';
+import { adminPages, useIsAdmin } from '../admin';
 
 /**
  * Show the inventory to signed-in members.
@@ -15,6 +17,7 @@ import { getProducts, type Product } from '../services/products';
 export default function HomeScreen() {
   // STEP 1: The home route is mounted only inside member navigation.
   const { firstName, signedOut } = useAuth();
+  const isAdmin = useIsAdmin();
   const { colors } = useAppearance();
   const { styles, t, rtl } = useLanguage();
   const [products, setProducts] = useState<Product[]>([]);
@@ -30,6 +33,7 @@ export default function HomeScreen() {
 
   // STEP 2: Only a rejected session should remove the member screens.
   useEffect(() => {
+    if (isAdmin) return;
     let active = true;
     getProducts().then(items => {
       if (!active) return;
@@ -41,7 +45,21 @@ export default function HomeScreen() {
       else setStatus('error');
     });
     return () => { active = false; };
-  }, [revision, signedOut]);
+  }, [revision, signedOut, isAdmin]);
+
+  if (isAdmin) return (
+    <SafeAreaView style={[styles.page, { backgroundColor: colors.canvas }]}>
+      <View style={local.content}>
+        <Text style={[styles.align, local.title, { color: colors.ink }]}>{firstName ? [t('welcome'), firstName].join(' ') : t('home')}</Text>
+        {adminPages.map(page => (
+          <Pressable key={page.href} accessibilityRole="button" onPress={() => router.push(page.href)}
+            style={[local.product, { backgroundColor: colors.surface, minHeight: 72, justifyContent: 'center' }]}>
+            <Text style={[local.name, { color: colors.ink, textAlign: rtl ? 'right' : 'left' }]}>{rtl ? page.ar : page.en}</Text>
+          </Pressable>
+        ))}
+      </View>
+    </SafeAreaView>
+  );
 
   // STEP 3: Use a virtualized list with both pull-to-refresh and a web control.
   return (

@@ -7,6 +7,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
+import { AdminContext } from '../admin';
+import { getProfile } from '@mustafaaldhaifi/auth-ui/dist/services/auth';
 
 function MemberNavigation() {
   const path = usePathname();
@@ -56,8 +58,22 @@ function Navigation() {
   const { colors, scheme } = useAppearance();
   const { styles, t } = useLanguage();
   const [session, setSession] = useState<Session>({ status: 'checking' });
-  const signedIn = useCallback((firstName: string) => setSession({ status: 'member', firstName }), []);
-  const signedOut = useCallback(() => setSession({ status: 'guest' }), []);
+  const [isAdmin, setIsAdmin] = useState(false);
+  const signedIn = useCallback((firstName: string) => { setIsAdmin(false); setSession({ status: 'member', firstName }); }, []);
+  const signedOut = useCallback(() => { setIsAdmin(false); setSession({ status: 'guest' }); }, []);
+  const memberName = session.status === 'member' ? session.firstName : '';
+
+  // STEP 1: Read the username from the authenticated profile after login or restoration.
+  useEffect(() => {
+    if (session.status !== 'member') return;
+    let active = true;
+    getProfile().then(profile => {
+      if (active) setIsAdmin(profile.username === 'admin123');
+    }).catch(error => {
+      if (active && error instanceof SessionEnded) signedOut();
+    });
+    return () => { active = false; };
+  }, [session.status, memberName, signedOut]);
 
   // STEP 1: Only an ended session should return the user to sign-in.
   useEffect(() => {
@@ -98,11 +114,19 @@ function Navigation() {
     <ThemeProvider value={scheme === 'dark' ? DarkTheme : DefaultTheme}>
       <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
       <AuthContext.Provider value={{ firstName: member ? session.firstName : '', signedIn, signedOut }}>
+      <AdminContext.Provider value={member && isAdmin}>
         <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.canvas } }}>
           <Stack.Protected guard={member} redirectTo="login">
             <Stack.Screen name="index" />
             <Stack.Screen name="settings" />
             <Stack.Screen name="profile" />
+            <Stack.Protected guard={isAdmin}>
+              <Stack.Screen name="branches" />
+              <Stack.Screen name="reports" />
+              <Stack.Screen name="entries" />
+              <Stack.Screen name="product-management" />
+              <Stack.Screen name="surveys" />
+            </Stack.Protected>
             <Stack.Protected guard={AUTH_FEATURES.sessionManagement}>
               <Stack.Screen name="sessions" />
             </Stack.Protected>
@@ -118,6 +142,7 @@ function Navigation() {
           </Stack.Protected>
         </Stack>
         {member && <MemberNavigation />}
+      </AdminContext.Provider>
       </AuthContext.Provider>
     </ThemeProvider>
   );
