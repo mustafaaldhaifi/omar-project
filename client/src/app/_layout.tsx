@@ -1,10 +1,43 @@
 import {
   AuthContext, AuthUIProvider, readSession, SessionEnded, useAppearance, useAuthFeatures, useLanguage,
 } from '@mustafaaldhaifi/auth-ui';
-import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
+import { DarkTheme, DefaultTheme, Stack, ThemeProvider, router, usePathname } from 'expo-router';
+import { SymbolView } from 'expo-symbols';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
+
+function MemberNavigation() {
+  const path = usePathname();
+  const { colors } = useAppearance();
+  const { t, language } = useLanguage();
+  const tabs = [
+    { href: '/', label: t('home'), icon: { ios: 'house.fill', android: 'home', web: 'home' } },
+    { href: '/settings', label: t('settings'), icon: { ios: 'gearshape.fill', android: 'settings', web: 'settings' } },
+  ] as const;
+
+  return (
+    <SafeAreaView edges={['bottom', 'left', 'right']} style={{ backgroundColor: colors.surface, borderTopWidth: 1, borderColor: colors.soft }}>
+      <View style={{ flexDirection: language === 'ar' ? 'row-reverse' : 'row', gap: 8, alignSelf: 'center',
+        width: '100%', maxWidth: 520, padding: 10 }}>
+        {tabs.map(({ href, label, icon }) => {
+          const selected = href === '/' ? path === '/' : path !== '/';
+          const tint = selected ? colors.accent : colors.muted;
+          return (
+            <Pressable key={href} accessibilityRole="tab" accessibilityState={{ selected }}
+              onPress={() => { if (path !== href) router.navigate(href); }}
+              style={({ pressed }) => ({ flex: 1, minHeight: 48, flexDirection: 'row', justifyContent: 'center',
+                alignItems: 'center', gap: 8, borderRadius: 14, backgroundColor: selected || pressed ? colors.soft : 'transparent' })}>
+              <SymbolView name={icon} size={21} tintColor={tint} />
+              <Text style={{ color: tint, fontSize: 15, fontWeight: '700' }}>{label}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+    </SafeAreaView>
+  );
+}
 
 type Session = { status: 'checking' | 'error' | 'guest' } | { status: 'member'; firstName: string };
 
@@ -16,7 +49,7 @@ export default function RootLayout() {
  * Keep protected screens unavailable until local session restoration finishes.
  * 1. Restore the session and ignore results after unmounting.
  * 2. Offer a retry on storage errors without clearing saved credentials.
- * 3. Expose only the screens allowed by the session and the configured features.
+ * 3. Expose allowed screens and show member navigation only after sign-in.
  */
 function Navigation() {
   const { AUTH_FEATURES, recoveryEnabled, registrationEnabled } = useAuthFeatures();
@@ -68,7 +101,7 @@ function Navigation() {
         <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.canvas } }}>
           <Stack.Protected guard={member} redirectTo="login">
             <Stack.Screen name="index" />
-            <Stack.Screen name="settings" options={{ headerShown: true, title: t('settings'), headerBackTitle: t('home') }} />
+            <Stack.Screen name="settings" />
             <Stack.Screen name="profile" />
             <Stack.Protected guard={AUTH_FEATURES.sessionManagement}>
               <Stack.Screen name="sessions" />
@@ -84,6 +117,7 @@ function Navigation() {
             </Stack.Protected>
           </Stack.Protected>
         </Stack>
+        {member && <MemberNavigation />}
       </AuthContext.Provider>
     </ThemeProvider>
   );

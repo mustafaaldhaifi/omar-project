@@ -6,7 +6,7 @@ const server = process.env.EXPO_PUBLIC_API_URL?.trim().replace(/\/+$/, '');
 const enhance = config.server.enhanceMiddleware;
 
 /**
- * Mirror the production auth rewrites in Expo development.
+ * Mirror the production auth and product rewrites in Expo development.
  * 1. Leave unrelated requests to Metro and reject foreign browser origins.
  * 2. Forward only auth cookies and the validated request.
  * 3. Relay the response and cookie, or report an upstream failure.
@@ -17,7 +17,7 @@ config.server.enhanceMiddleware = (middleware, metro) => {
     // STEP 1: Check the incoming origin before translating it for the upstream server.
     const post = req.method === 'POST' && [
       '/api/forgot-password', '/api/reset-password', '/api/register', '/api/verify-code', '/api/resend-code', '/api/login', '/api/logout',
-      '/api/profile', '/api/sessions', '/api/refresh-token',
+      '/api/profile', '/api/sessions', '/api/refresh-token', '/api/products',
     ].includes(req.url);
     const configRead = req.method === 'GET' && req.url === '/api/auth-config';
     if (!server || (!post && !configRead)) return next(req, res, done);
@@ -29,7 +29,7 @@ config.server.enhanceMiddleware = (middleware, metro) => {
     }
 
     // STEP 2: Avoid forwarding unrelated localhost cookies or credentials.
-    const needsAccess = ['/api/profile', '/api/sessions', '/api/refresh-token', '/api/logout'].includes(req.url);
+    const needsAccess = ['/api/profile', '/api/sessions', '/api/refresh-token', '/api/logout', '/api/products'].includes(req.url);
     const cookie = !configRead && req.headers.cookie?.split(/;\s*/).filter(item =>
       item.startsWith('installation_id=') ||
       (needsAccess && item.startsWith('access_token=')) ||
