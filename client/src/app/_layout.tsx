@@ -8,9 +8,8 @@ import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { AdminContext } from '../admin';
 import { ActivityProvider } from '../activity-context';
 import MemberHeader from '../components/MemberHeader';
-import { getProfile } from '@mustafaaldhaifi/auth-ui/dist/services/auth';
 
-type Session = { status: 'checking' | 'error' | 'guest' } | { status: 'resolving'; firstName: string } | { status: 'member'; firstName: string; isAdmin: boolean };
+type Session = { status: 'checking' | 'error' | 'guest' } | { status: 'member'; firstName: string; isAdmin: boolean };
 
 export default function RootLayout() {
   return <AuthUIProvider><Navigation /></AuthUIProvider>;
@@ -19,7 +18,7 @@ export default function RootLayout() {
 /**
  * Keep protected screens unavailable until local session restoration finishes.
  * 1. Restore the session or accept a new sign-in.
- * 2. Resolve the profile before mounting member screens, with retry on failure.
+ * 2. Choose the home screen from session metadata before mounting member screens.
  * 3. Expose allowed screens and the shared member header only after sign-in.
  */
 function Navigation() {
@@ -29,9 +28,9 @@ function Navigation() {
   const [session, setSession] = useState<Session>({ status: 'checking' });
   const isAdmin = session.status === 'member' && session.isAdmin;
   const [sessionVersion, setSessionVersion] = useState(0);
-  const signedIn = useCallback((firstName: string) => {
+  const signedIn = useCallback(() => {
     setSessionVersion(value => value + 1);
-    setSession({ status: 'resolving', firstName });
+    setSession({ status: 'checking' });
   }, []);
   const signedOut = useCallback(() => setSession({ status: 'guest' }), []);
 
@@ -40,30 +39,18 @@ function Navigation() {
     if (session.status !== 'checking') return;
     let active = true;
     readSession().then(local => {
-      if (active) signedIn(local.first_name);
+      if (!active) return;
+      // STEP 2: The username selects the UI only. APIs enforce authorization.
+      setSession({ status: 'member', firstName: local.first_name, isAdmin: local.username === 'admin123' });
     }).catch(error => {
       if (!active) return;
       if (error instanceof SessionEnded) signedOut();
       else setSession({ status: 'error' });
     });
     return () => { active = false; };
-  }, [session.status, signedIn, signedOut]);
+  }, [session.status, signedOut]);
 
-  // STEP 2: An unknown role must never start the regular member's product request.
-  useEffect(() => {
-    if (session.status !== 'resolving') return;
-    let active = true;
-    getProfile().then(profile => {
-      if (active) setSession({ status: 'member', firstName: session.firstName, isAdmin: profile.username === 'admin123' });
-    }).catch(error => {
-      if (!active) return;
-      if (error instanceof SessionEnded) signedOut();
-      else setSession({ status: 'error' });
-    });
-    return () => { active = false; };
-  }, [session, signedOut]);
-
-  if (session.status === 'checking' || session.status === 'resolving' || session.status === 'error') {
+  if (session.status === 'checking' || session.status === 'error') {
     return (
       <View style={[styles.page, { backgroundColor: colors.canvas, justifyContent: 'center', alignItems: 'center', gap: 16 }]}>
         {session.status !== 'error' ? (

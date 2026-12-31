@@ -11,7 +11,7 @@
     "typecheck": "next typegen && tsc --noEmit"
   },
   "dependencies": {
-    "@mustafaaldhaifi/auth-server": "1.4.0",
+    "@mustafaaldhaifi/auth-server": "1.5.0",
     "@neondatabase/serverless": "1.2.2",
     "next": "16.5.1",
     "react": "19.3.1",
