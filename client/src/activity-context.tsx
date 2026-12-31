@@ -1,5 +1,7 @@
 import { SessionEnded } from '@mustafaaldhaifi/auth-ui';
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import * as SecureStore from 'expo-secure-store';
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Platform } from 'react-native';
 import { Activity, listActivities } from './services/activities';
 
 type ActivityState = {
@@ -12,15 +14,46 @@ type ActivityState = {
 };
 const ActivityContext = createContext<ActivityState | null>(null);
 
-/**
- * Keep the selected administrative activity across protected screens.
- * 1. Read the activity list after the administrator signs in.
- * 2. Clear a selection removed from the server's list.
- * 3. Expose retry and selection without storing a stale value on disk.
- */
+const selectionKey = 'selected_activity';
+let pendingWrite = Promise.resolve();
+
+// Serialize native writes so logout always follows the last selection.
+function saveSelection(id: string | null) {
+  if (Platform.OS === 'web') {
+    try {
+      if (id === null) localStorage.removeItem(selectionKey);
+      else localStorage.setItem(selectionKey, id);
+    } catch {
+      console.warn('Could not update the saved activity.');
+    }
+    return;
+  }
+  pendingWrite = pendingWrite.then(() => id === null
+    ? SecureStore.deleteItemAsync(selectionKey)
+    : SecureStore.setItemAsync(selectionKey, id)
+  ).catch(() => { console.warn('Could not update the saved activity.'); });
+}
+
+export function clearSavedActivity() {
+  saveSelection(null);
+}
+
+async function readSelection() {
+  try {
+    if (Platform.OS === 'web') return localStorage.getItem(selectionKey);
+    await pendingWrite;
+    return await SecureStore.getItemAsync(selectionKey);
+  } catch {
+    console.warn('Could not read the saved activity.');
+    return null;
+  }
+}
+
+/** Restore the admin selection only after checking the current catalog. */
 export function ActivityProvider({ enabled, signedOut, children }: { enabled: boolean; signedOut: () => void; children: ReactNode }) {
   const [activities, setActivities] = useState<Activity[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const selection = useRef<string | null | undefined>(undefined);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [revision, setRevision] = useState(0);
@@ -29,10 +62,14 @@ export function ActivityProvider({ enabled, signedOut, children }: { enabled: bo
   useEffect(() => {
     if (!enabled) return;
     let active = true;
-    listActivities().then(data => {
+    Promise.all([listActivities(), selection.current === undefined ? readSelection() : null]).then(([data, saved]) => {
       if (!active) return;
+      const id = selection.current === undefined ? saved : selection.current;
+      const valid = id !== null && data.activities.some(item => item.id === id);
+      if (id !== null && !valid) clearSavedActivity();
+      selection.current = valid ? id : null;
       setActivities(data.activities);
-      setSelectedId(current => current && data.activities.some(item => item.id === current) ? current : null);
+      setSelectedId(selection.current);
       setError(false);
     }).catch(cause => {
       if (!active) return;
@@ -42,8 +79,13 @@ export function ActivityProvider({ enabled, signedOut, children }: { enabled: bo
     return () => { active = false; };
   }, [enabled, revision, signedOut]);
 
-  // STEP 2: The keyed provider remounts when a new session signs in.
-  const select = (id: string) => setSelectedId(id);
+  // STEP 2: A new selection takes precedence over an in-flight storage read.
+  const select = (id: string) => {
+    if (!enabled) return;
+    selection.current = id;
+    setSelectedId(id);
+    saveSelection(id);
+  };
   const reload = () => { setLoading(true); setRevision(value => value + 1); };
   return <ActivityContext.Provider value={{ activities: enabled ? activities : [], selectedId: enabled ? selectedId : null,
     loading: enabled && loading, error: enabled && error, select, reload }}>{children}</ActivityContext.Provider>;

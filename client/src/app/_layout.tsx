@@ -6,7 +6,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { AdminContext } from '../admin';
-import { ActivityProvider } from '../activity-context';
+import { ActivityProvider, clearSavedActivity } from '../activity-context';
 import MemberHeader from '../components/MemberHeader';
 
 type Session = { status: 'checking' | 'error' | 'guest' } | { status: 'member'; firstName: string; isAdmin: boolean };
@@ -32,7 +32,10 @@ function Navigation() {
     setSessionVersion(value => value + 1);
     setSession({ status: 'checking' });
   }, []);
-  const signedOut = useCallback(() => setSession({ status: 'guest' }), []);
+  const signedOut = useCallback(() => {
+    clearSavedActivity();
+    setSession({ status: 'guest' });
+  }, []);
 
   // STEP 1: Only an ended session should return the user to sign-in.
   useEffect(() => {
