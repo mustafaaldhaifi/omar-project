@@ -12,4 +12,5 @@ export const adminPages = [
   { href: '/entries', ar: 'إدارة القيود', en: 'Entry management' },
   { href: '/product-management', ar: 'إدارة المنتجات', en: 'Product management' },
   { href: '/surveys', ar: 'إدارة الاستبيانات', en: 'Survey management' },
+  { href: '/activities', ar: 'إدارة النشاطات', en: 'Activity management' },
 ] as const;

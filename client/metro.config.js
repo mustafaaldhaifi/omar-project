@@ -17,7 +17,7 @@ config.server.enhanceMiddleware = (middleware, metro) => {
     // STEP 1: Check the incoming origin before translating it for the upstream server.
     const post = req.method === 'POST' && [
       '/api/forgot-password', '/api/reset-password', '/api/register', '/api/verify-code', '/api/resend-code', '/api/login', '/api/logout',
-      '/api/profile', '/api/sessions', '/api/refresh-token', '/api/products',
+      '/api/profile', '/api/sessions', '/api/refresh-token', '/api/products', '/api/branches', '/api/activities',
     ].includes(req.url);
     const configRead = req.method === 'GET' && req.url === '/api/auth-config';
     if (!server || (!post && !configRead)) return next(req, res, done);
@@ -29,7 +29,7 @@ config.server.enhanceMiddleware = (middleware, metro) => {
     }
 
     // STEP 2: Avoid forwarding unrelated localhost cookies or credentials.
-    const needsAccess = ['/api/profile', '/api/sessions', '/api/refresh-token', '/api/logout', '/api/products'].includes(req.url);
+    const needsAccess = ['/api/profile', '/api/sessions', '/api/refresh-token', '/api/logout', '/api/products', '/api/branches', '/api/activities'].includes(req.url);
     const cookie = !configRead && req.headers.cookie?.split(/;\s*/).filter(item =>
       item.startsWith('installation_id=') ||
       (needsAccess && item.startsWith('access_token=')) ||

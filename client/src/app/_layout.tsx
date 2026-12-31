@@ -1,47 +1,16 @@
 import {
   AuthContext, AuthUIProvider, readSession, SessionEnded, useAppearance, useAuthFeatures, useLanguage,
 } from '@mustafaaldhaifi/auth-ui';
-import { DarkTheme, DefaultTheme, Stack, ThemeProvider, router, usePathname } from 'expo-router';
-import { SymbolView } from 'expo-symbols';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { AdminContext } from '../admin';
+import { ActivityProvider } from '../activity-context';
+import MemberHeader from '../components/MemberHeader';
 import { getProfile } from '@mustafaaldhaifi/auth-ui/dist/services/auth';
 
-function MemberNavigation() {
-  const path = usePathname();
-  const { colors } = useAppearance();
-  const { t, language } = useLanguage();
-  const tabs = [
-    { href: '/', label: t('home'), icon: { ios: 'house.fill', android: 'home', web: 'home' } },
-    { href: '/settings', label: t('settings'), icon: { ios: 'gearshape.fill', android: 'settings', web: 'settings' } },
-  ] as const;
-
-  return (
-    <SafeAreaView edges={['bottom', 'left', 'right']} style={{ backgroundColor: colors.surface, borderTopWidth: 1, borderColor: colors.soft }}>
-      <View style={{ flexDirection: language === 'ar' ? 'row-reverse' : 'row', gap: 8, alignSelf: 'center',
-        width: '100%', maxWidth: 520, padding: 10 }}>
-        {tabs.map(({ href, label, icon }) => {
-          const selected = href === '/' ? path === '/' : path !== '/';
-          const tint = selected ? colors.accent : colors.muted;
-          return (
-            <Pressable key={href} accessibilityRole="tab" accessibilityState={{ selected }}
-              onPress={() => { if (path !== href) router.navigate(href); }}
-              style={({ pressed }) => ({ flex: 1, minHeight: 48, flexDirection: 'row', justifyContent: 'center',
-                alignItems: 'center', gap: 8, borderRadius: 14, backgroundColor: selected || pressed ? colors.soft : 'transparent' })}>
-              <SymbolView name={icon} size={21} tintColor={tint} />
-              <Text style={{ color: tint, fontSize: 15, fontWeight: '700' }}>{label}</Text>
-            </Pressable>
-          );
-        })}
-      </View>
-    </SafeAreaView>
-  );
-}
-
-type Session = { status: 'checking' | 'error' | 'guest' } | { status: 'member'; firstName: string };
+type Session = { status: 'checking' | 'error' | 'guest' } | { status: 'resolving'; firstName: string } | { status: 'member'; firstName: string; isAdmin: boolean };
 
 export default function RootLayout() {
   return <AuthUIProvider><Navigation /></AuthUIProvider>;
@@ -49,31 +18,22 @@ export default function RootLayout() {
 
 /**
  * Keep protected screens unavailable until local session restoration finishes.
- * 1. Restore the session and ignore results after unmounting.
- * 2. Offer a retry on storage errors without clearing saved credentials.
- * 3. Expose allowed screens and show member navigation only after sign-in.
+ * 1. Restore the session or accept a new sign-in.
+ * 2. Resolve the profile before mounting member screens, with retry on failure.
+ * 3. Expose allowed screens and the shared member header only after sign-in.
  */
 function Navigation() {
   const { AUTH_FEATURES, recoveryEnabled, registrationEnabled } = useAuthFeatures();
   const { colors, scheme } = useAppearance();
   const { styles, t } = useLanguage();
   const [session, setSession] = useState<Session>({ status: 'checking' });
-  const [isAdmin, setIsAdmin] = useState(false);
-  const signedIn = useCallback((firstName: string) => { setIsAdmin(false); setSession({ status: 'member', firstName }); }, []);
-  const signedOut = useCallback(() => { setIsAdmin(false); setSession({ status: 'guest' }); }, []);
-  const memberName = session.status === 'member' ? session.firstName : '';
-
-  // STEP 1: Read the username from the authenticated profile after login or restoration.
-  useEffect(() => {
-    if (session.status !== 'member') return;
-    let active = true;
-    getProfile().then(profile => {
-      if (active) setIsAdmin(profile.username === 'admin123');
-    }).catch(error => {
-      if (active && error instanceof SessionEnded) signedOut();
-    });
-    return () => { active = false; };
-  }, [session.status, memberName, signedOut]);
+  const isAdmin = session.status === 'member' && session.isAdmin;
+  const [sessionVersion, setSessionVersion] = useState(0);
+  const signedIn = useCallback((firstName: string) => {
+    setSessionVersion(value => value + 1);
+    setSession({ status: 'resolving', firstName });
+  }, []);
+  const signedOut = useCallback(() => setSession({ status: 'guest' }), []);
 
   // STEP 1: Only an ended session should return the user to sign-in.
   useEffect(() => {
@@ -89,11 +49,24 @@ function Navigation() {
     return () => { active = false; };
   }, [session.status, signedIn, signedOut]);
 
-  // STEP 2: Avoid rendering a guest form while checking the session.
-  if (session.status === 'checking' || session.status === 'error') {
+  // STEP 2: An unknown role must never start the regular member's product request.
+  useEffect(() => {
+    if (session.status !== 'resolving') return;
+    let active = true;
+    getProfile().then(profile => {
+      if (active) setSession({ status: 'member', firstName: session.firstName, isAdmin: profile.username === 'admin123' });
+    }).catch(error => {
+      if (!active) return;
+      if (error instanceof SessionEnded) signedOut();
+      else setSession({ status: 'error' });
+    });
+    return () => { active = false; };
+  }, [session, signedOut]);
+
+  if (session.status === 'checking' || session.status === 'resolving' || session.status === 'error') {
     return (
       <View style={[styles.page, { backgroundColor: colors.canvas, justifyContent: 'center', alignItems: 'center', gap: 16 }]}>
-        {session.status === 'checking' ? (
+        {session.status !== 'error' ? (
           <ActivityIndicator accessibilityLabel={t('checkingSession')} size="large" color={colors.accent} />
         ) : (
           <>
@@ -115,6 +88,9 @@ function Navigation() {
       <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
       <AuthContext.Provider value={{ firstName: member ? session.firstName : '', signedIn, signedOut }}>
       <AdminContext.Provider value={member && isAdmin}>
+      <ActivityProvider key={sessionVersion} enabled={member && isAdmin} signedOut={signedOut}>
+      <View style={{ flex: 1, backgroundColor: colors.canvas }}>
+        {member && <MemberHeader />}
         <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.canvas } }}>
           <Stack.Protected guard={member} redirectTo="login">
             <Stack.Screen name="index" />
@@ -126,6 +102,7 @@ function Navigation() {
               <Stack.Screen name="entries" />
               <Stack.Screen name="product-management" />
               <Stack.Screen name="surveys" />
+              <Stack.Screen name="activities" />
             </Stack.Protected>
             <Stack.Protected guard={AUTH_FEATURES.sessionManagement}>
               <Stack.Screen name="sessions" />
@@ -141,7 +118,8 @@ function Navigation() {
             </Stack.Protected>
           </Stack.Protected>
         </Stack>
-        {member && <MemberNavigation />}
+      </View>
+      </ActivityProvider>
       </AdminContext.Provider>
       </AuthContext.Provider>
     </ThemeProvider>
